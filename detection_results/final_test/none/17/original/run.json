@@ -1,0 +1,27 @@
+{
+  "video": "17",
+  "source": "original",
+  "samples": 93,
+  "stride": 5,
+  "processing_size": [
+    720,
+    332
+  ],
+  "native_size": [
+    1248,
+    576
+  ],
+  "fps": 30.1793596934988,
+  "preview_frame": 230,
+  "inference_seconds": 12.539654299616814,
+  "thresholds": {
+    "ela": 0.5,
+    "stc": 0.18,
+    "noise": 0.6,
+    "ssim": 0.06,
+    "fusion": 0.18,
+    "astfd": 0.5,
+    "stc_bidir": 0.14
+  },
+  "ablation": "none"
+}
