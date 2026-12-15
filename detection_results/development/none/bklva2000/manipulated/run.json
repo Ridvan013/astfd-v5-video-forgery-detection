@@ -1,0 +1,26 @@
+{
+  "video": "bklva2000",
+  "source": "manipulated",
+  "samples": 31,
+  "stride": 15,
+  "processing_size": [
+    720,
+    478
+  ],
+  "native_size": [
+    1016,
+    674
+  ],
+  "fps": 30.056148849499063,
+  "preview_frame": 225,
+  "inference_seconds": 2.309411539999701,
+  "thresholds": {
+    "ela": 0.3,
+    "stc": 0.35,
+    "noise": 0.35,
+    "ssim": 0.2,
+    "fusion": 0.3,
+    "astfd": 0.24
+  },
+  "ablation": "none"
+}

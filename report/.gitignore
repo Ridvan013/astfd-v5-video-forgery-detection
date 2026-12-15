@@ -1,0 +1,10 @@
+main.aux
+main.log
+main.fls
+main.fdb_latexmk
+main.toc
+main.lof
+main.lot
+main.out
+build.log
+*.pptx

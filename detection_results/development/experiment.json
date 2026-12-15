@@ -1,0 +1,30 @@
+{
+  "split": "development",
+  "ids": [
+    "bklva2000",
+    "istkll-kryms",
+    "ortiz-sign",
+    "plaka",
+    "starbucks-sign"
+  ],
+  "stride": 15,
+  "max_side": 720,
+  "max_samples": 0,
+  "thresholds": {
+    "ela": 0.3,
+    "stc": 0.35,
+    "noise": 0.35,
+    "ssim": 0.2,
+    "fusion": 0.3,
+    "astfd": 0.24
+  },
+  "methods": [
+    "ela",
+    "stc",
+    "noise",
+    "ssim",
+    "fusion",
+    "astfd"
+  ],
+  "calibrated": false
+}

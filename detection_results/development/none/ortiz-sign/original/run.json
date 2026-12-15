@@ -1,0 +1,26 @@
+{
+  "video": "ortiz-sign",
+  "source": "original",
+  "samples": 31,
+  "stride": 15,
+  "processing_size": [
+    720,
+    378
+  ],
+  "native_size": [
+    1158,
+    608
+  ],
+  "fps": 30.0,
+  "preview_frame": 225,
+  "inference_seconds": 2.0918799480000416,
+  "thresholds": {
+    "ela": 0.3,
+    "stc": 0.35,
+    "noise": 0.35,
+    "ssim": 0.2,
+    "fusion": 0.3,
+    "astfd": 0.24
+  },
+  "ablation": "none"
+}

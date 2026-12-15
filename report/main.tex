@@ -1,0 +1,341 @@
+\documentclass[12pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{mathptmx}
+\usepackage[margin=2.5cm]{geometry}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{amsmath}
+\usepackage{caption}
+\usepackage{float}
+\usepackage{enumitem}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning}
+\usepackage[hidelinks]{hyperref}
+\graphicspath{{figures/}}
+\setlength{\parskip}{0.35em}
+\captionsetup{font=small}
+
+% Video-level results (filled from runs/*/video_level.json)
+\newcommand{\vlAucFinal}{84.6}
+\newcommand{\vlAccFinal}{80.0}
+\newcommand{\vlAucRgb}{81.3}
+\newcommand{\vlAccRgb}{80.0}
+\newcommand{\vlAucFor}{80.5}
+\newcommand{\vlAccFor}{70.0}
+
+\begin{document}
+
+\begin{titlepage}
+\centering
+{\bfseries T.C.\\ SAKARYA UNIVERSITY\\ FACULTY OF COMPUTER AND INFORMATION SCIENCES\par}
+\vspace{3.5cm}
+{\Large\bfseries Digital Image Processing -- Project 2\par}
+\vspace{2.5cm}
+{\LARGE\bfseries ASTFD-Net: Learned Fusion of Appearance and Forensic Evidence for Video Text Forgery Localization\par}
+\vspace{2cm}
+{\bfseries Student ID -- Name Surname\\ B221202051 -- Dilan Akbulut\par}
+\vspace{0.8cm}
+{\bfseries Department: Software Engineering\\ Instructor: Do\c{c}.\,Dr.\ \.{I}brahim Deliba\c{s}o\u{g}lu\par}
+\vspace{2cm}
+{\bfseries 2026--2027 Fall Semester\par}
+\end{titlepage}
+
+\tableofcontents
+\newpage
+\listoffigures
+\listoftables
+\newpage
+
+\section*{Abstract}
+\addcontentsline{toc}{section}{Abstract}
+This report extends ASTFD~V5, a classical blind detector for manipulated text and signage in videos, with a deep learning model.
+The earlier detector combined hand-designed forensic cues with hand-tuned fusion rules and reached a pooled pixel-level F1 of 12.19\% on fifteen test videos.
+The proposed ASTFD-Net keeps those forensic cues but learns how to combine them: an ImageNet-pretrained ResNet-34 encodes the RGB frame, a second encoder processes five forensic maps (error level analysis, temporal residual, structural dissimilarity, noise inconsistency and temporal quietness), and a learned gate injects forensic evidence into the appearance features at every scale of a U-Net decoder.
+Because only 25 forged videos exist, the training set is enlarged with synthetic forgeries rendered onto the authentic videos.
+All models are evaluated with five-fold cross-validation at video level, so every video is scored by a model that never saw its scene.
+On the same fifteen test videos the final model, an average of four trained variants, reaches a pooled F1 of 55.93\% and an equal-video F1 of 44.92\%, against 12.19\% and 18.89\% for ASTFD~V5, while lowering the false-positive rate from 0.80\% to 0.32\%.
+An ablation shows that both input streams are individually strong and that the gated combination is the most balanced across videos, but differences between the deep variants are within the variation expected from a 25-video dataset.
+Seven videos with very small or visually seamless edits remain undetected or poorly localized, and these are analysed as limitations.
+
+\noindent\textbf{Keywords:} video forgery, text signage, blind forensics, deep learning, semantic segmentation, feature fusion, synthetic data, cross-validation.
+\newpage
+
+\section{Introduction}
+Signs, shop names and billboards carry information, so replacing their text can change what a video appears to show without altering the rest of the scene.
+A forensic detector has to find such a region, which is usually small, among natural edges, motion, illumination changes and compression artefacts.
+
+This project addresses \emph{blind pixel-level localization}: the detector receives only the investigated video and must output, for each frame, a mask of the manipulated pixels.
+The authentic counterpart and the annotation are used for evaluation only, never as detector input.
+
+\subsection{Starting point}
+The dataset of 25 video triplets and the classical detector ASTFD~V5 were produced earlier as team work\footnote{ASTFD~V5 and the dataset were developed by Kevser Naz G\"um\"u\c{s}, Dilan Akbulut, Zeynep Burhan, Berhat Ye\c{s}ilyurt and Arda Ali\c{s}an. The deep learning extension, the synthetic data generator, the new experiments and this report were prepared by the author.}.
+ASTFD~V5 ranked first among seven classical methods, but three weaknesses were identified when it was presented: its absolute accuracy was low (F1 of 12--19\%), it did not use deep learning, and it produced only still images rather than result videos.
+Its validation F1 of 46.89\% fell to 12.19\% on the test videos, which indicates that the hand-tuned fusion weights and thresholds, adjusted on five development videos, did not generalize.
+
+\subsection{Objectives}
+The objectives of this work are to (i) replace the hand-tuned fusion with a learned model while retaining the forensic cues, (ii) evaluate it against at least three literature baselines under a protocol in which no test scene influences training, (iii) measure which parts of the model are responsible for the gain, and (iv) produce result videos for every clip.
+
+\subsection{Original contributions}
+\begin{itemize}[leftmargin=*]
+\item \textbf{ASTFD-Net}, a dual-stream segmentation network in which a pretrained appearance encoder and a forensic encoder trained from scratch are joined by a learned gate at five scales (Section~\ref{sec:model}).
+\item \textbf{A synthetic forgery generator} that renders text panels onto the authentic videos, either screen-fixed or following the camera motion, re-encodes the result and yields exact masks at no annotation cost (Section~\ref{sec:synth}).
+\item \textbf{A leakage-free evaluation} with video-level five-fold cross-validation, a fixed training schedule and a fixed decision threshold, reported next to the original fifteen-video test split (Section~\ref{sec:protocol}).
+\item \textbf{An ablation and error analysis} that separates the contribution of each input stream and of the synthetic data, and reports the cases where the model fails (Sections~\ref{sec:ablation}--\ref{sec:limits}).
+\end{itemize}
+A pretrained network is used only as a backbone; the fusion design, the forensic stream, the training data pipeline and the evaluation are specific to this project.
+
+\section{Background}
+\subsection{Classical forensic cues and baselines}
+Four published ideas underlie the classical part of the system and serve as comparison baselines.
+Jeronymo et al.~\cite{jeronymo} combine error level analysis (ELA) with wavelet soft thresholding: an image is recompressed with JPEG and regions whose recompression error differs from their surroundings are suspicious.
+Lin and Tsay~\cite{lintsay} localize region-level video forgery from spatio-temporal coherence, which motivates the motion-compensated temporal residual (STC).
+Mahdian and Saic~\cite{mahdian} detect inconsistencies in local noise level.
+Wang et al.~\cite{ssim} define the structural similarity index (SSIM), applied here between aligned consecutive frames.
+As in the earlier report, the baselines are simplified adaptations of these ideas to video frames under a common sampling and calibration protocol; their scores are not reproductions of published results.
+
+\subsection{Deep learning components}
+\textbf{Residual networks.} ResNet~\cite{resnet} stacks convolutional blocks with identity shortcuts, which makes deep networks trainable. A ResNet-34 pretrained on ImageNet~\cite{imagenet} provides general visual features (edges, textures, object parts) that would be impossible to learn from 25 videos.
+
+\noindent\textbf{U-Net.} U-Net~\cite{unet} is an encoder--decoder for segmentation: the encoder reduces resolution while increasing semantic content, and the decoder restores resolution, reusing encoder features through skip connections so that boundaries stay sharp.
+
+\noindent\textbf{Two-stream forensic networks.} Zhou et al.~\cite{rgbn} showed that manipulation detection improves when an RGB stream is paired with a stream that sees noise residuals, and ManTra-Net~\cite{mantra} learns manipulation traces for localization. ASTFD-Net follows the two-stream idea, but its second stream receives video-specific evidence (temporal residual, temporal quietness) that single-image networks do not have.
+
+\noindent\textbf{Synthetic compositing and ensembling.} Pasting objects into images produces useful training data for detection~\cite{cutpaste}, and averaging independently trained networks reduces the variance of their predictions~\cite{ensembles}.
+
+\section{Motivation}
+ASTFD~V5 computes informative evidence but decides with fixed rules such as $0.10\,C(e)+0.04\,r_n n+0.05\,r_t\max(\cdot)$ and a threshold of 0.50.
+Such constants were chosen by inspecting five videos; they cannot adapt to night scenes, 4K footage or large panels, and the ablation in the earlier report showed that several components had effects close to zero.
+A convolutional network can learn the combination from data and can additionally use the appearance of the frame: a flat, perfectly sharp panel inside a blurred night scene is suspicious even when its compression residual is unremarkable.
+
+Two risks follow from the small dataset.
+A network with millions of parameters can memorise 25 scenes, so (i) the encoder is pretrained, (ii) additional forgeries are synthesised, and (iii) every reported number comes from videos whose scene was absent from training.
+The forensic maps are kept as a separate input so that the network does not have to rediscover compression and temporal evidence from a few thousand frames.
+
+\section{Proposed model}
+\subsection{Dataset}
+The dataset contains 25 sets, each with an original MP4, a manipulated MP4 and a binary mask video (white = manipulated).
+Resolutions range from $1016\times674$ to $3840\times2160$, frame rates from 23.98 to 60 fps and durations from 15 to 30 seconds.
+Manipulations replace shop names, sign text, logos, road-sign digits and a licence plate.
+Every fifth frame is sampled, as in the earlier protocol, which gives 6\,356 frames over the 50 streams; 2\,825 of them contain manipulated pixels.
+
+\subsection{Forensic input maps}
+Each sampled frame is resized without enlargement to a long side of at most 720 pixels and passed through the feature extractors of ASTFD~V5, whose formulas are unchanged:
+\begin{itemize}[leftmargin=*,itemsep=0pt]
+\item \textbf{ELA}: mean absolute error after JPEG recompression at quality 90, Haar soft-thresholded and smoothed.
+\item \textbf{STC}: absolute difference to the previous sampled frame after motion compensation (sparse Lucas--Kanade tracking and a RANSAC partial affine model), divided by the elapsed time.
+\item \textbf{SSIM}: $(1-\mathrm{SSIM})/2$ between the aligned frames at two Gaussian scales.
+\item \textbf{Noise}: block-wise Haar HH noise estimate compared with a local median reference.
+\item \textbf{Quietness}: the contextual temporal quietness of ASTFD~V5, which responds to regions that change unusually little relative to their surroundings.
+\end{itemize}
+Each map lies in $[0,1]$. The fused ASTFD~V5 score itself is \emph{not} given to the network; it is kept only as a baseline. The maps are computed once and cached, and the ground truth is never passed to the extractors.
+
+\subsection{ASTFD-Net architecture}
+\label{sec:model}
+Figure~\ref{fig:arch} shows the network. Let $I\in[0,1]^{3\times H\times W}$ be the RGB frame and $M\in[0,1]^{5\times H\times W}$ the stacked forensic maps.
+
+\begin{figure}[H]
+\centering
+\resizebox{\linewidth}{!}{%
+\begin{tikzpicture}[font=\footnotesize, node distance=5mm and 9mm,
+  box/.style={draw, rounded corners=2pt, align=center, minimum height=8mm, inner sep=3pt},
+  arr/.style={-{Stealth[length=2mm]}, semithick}]
+\node[box] (rgb) {RGB frame\\$3\times H\times W$};
+\node[box, right=of rgb] (res) {ResNet-34 encoder\\(ImageNet pretrained)\\64, 64, 128, 256, 512 channels};
+\node[box, below=9mm of rgb] (for) {Forensic maps\\ELA, STC, SSIM,\\Noise, Quietness};
+\node[box, right=of for] (fenc) {Forensic encoder\\(trained from scratch)\\32, 48, 96, 160, 224 channels};
+\node[box, right=of res, yshift=-9mm] (gate) {Gated fusion\\at 5 scales\\$R+g\odot P(F)$};
+\node[box, right=of gate] (dec) {U-Net decoder\\skip connections};
+\node[box, right=of dec] (out) {Forgery\\probability\\$H\times W$};
+\draw[arr] (rgb) -- (res); \draw[arr] (for) -- (fenc);
+\draw[arr] (res.east) -- ++(3mm,0) |- (gate.west);
+\draw[arr] (fenc.east) -- ++(3mm,0) |- (gate.west);
+\draw[arr] (gate) -- (dec); \draw[arr] (dec) -- (out);
+\end{tikzpicture}}
+\caption{ASTFD-Net. Two encoders produce feature pyramids at 1/2 to 1/32 resolution; a learned gate merges them at every scale before the decoder.}
+\label{fig:arch}
+\end{figure}
+
+\noindent\textbf{Appearance encoder.} After ImageNet mean/standard-deviation normalization, the ResNet-34 stem and its four residual stages give features $R_1,\dots,R_5$ at $1/2,1/4,1/8,1/16,1/32$ of the input resolution with 64, 64, 128, 256 and 512 channels.
+
+\noindent\textbf{Forensic encoder.} Five stages, each consisting of $2\times2$ average pooling followed by two $3\times3$ convolutions with batch normalization and ReLU, give features $F_1,\dots,F_5$ at the same five resolutions with 32, 48, 96, 160 and 224 channels. Average pooling is used instead of strided convolution because the forensic maps are already smooth evidence maps rather than raw texture.
+
+\noindent\textbf{Gated fusion.} At every scale $s$ the two streams are merged by
+\begin{equation}
+\tilde R_s \;=\; R_s + g_s\odot P_s(F_s),\qquad g_s=\sigma\!\big(W_s[R_s;F_s]\big),
+\end{equation}
+where $[\,\cdot\,;\cdot\,]$ is channel concatenation, $W_s$ and $P_s$ are $1\times1$ convolutions ($P_s$ followed by batch normalization), $\sigma$ is the sigmoid and $\odot$ is element-wise multiplication.
+The gate $g_s\in[0,1]$ is computed for every pixel and channel from both streams, so the network can trust forensic evidence in some regions (for example on a sign) and ignore it in others (for example on moving pedestrians, where the temporal residual is high for innocent reasons).
+This is the learned counterpart of the fixed reliability weights of ASTFD~V5.
+The additive form keeps the pretrained features intact when the gate is closed.
+
+\noindent\textbf{Decoder.} Starting from $\tilde R_5$, four decoder blocks upsample bilinearly, concatenate the fused skip feature of the next finer scale and apply two $3\times3$ convolutions (256, 128, 64 and 48 channels). A final block with 32 channels and a $1\times1$ convolution produces one logit per pixel at half resolution, which is upsampled to $H\times W$; a sigmoid converts it to a forgery probability. The network has 26.7 million parameters.
+
+\subsection{Synthetic forgery generation}
+\label{sec:synth}
+The generator imitates how the dataset itself was produced. For an authentic video it
+(1) draws a quadrilateral covering 0.4--6\% of the frame with aspect ratio 1.6--5.5, mild rotation and perspective;
+(2) renders a sign texture with one to three random words in a random system font, as an opaque panel, a bordered panel or text only, with near-white, near-black or coloured background;
+(3) composites it into every frame with a slightly feathered edge, either at a fixed screen position or, in 60\% of clips, following the camera through the accumulated inter-frame affine motion;
+(4) optionally blurs the panel and adds sensor-like noise so that it is not always sharper than the scene; and
+(5) re-encodes the clip with H.264 at a random quality (CRF 18--26).
+The mask is the quadrilateral itself.
+Two clips per authentic video were generated (50 clips, 5\,158 sampled frames; 31 motion-tracked) and converted to the same cached format as real clips.
+A synthetic clip is used for training only if its source scene belongs to the training fold, so synthetic data never exposes a test scene.
+
+\subsection{Training}
+Training samples are $352\times352$ crops. A video is chosen uniformly, so that long 4K clips do not dominate; with probability 0.6 a frame containing a forgery is chosen and the crop is centred near it, otherwise an authentic or forgery-free frame is used. Crops are rescaled by a random factor in $[0.7,1.3]$, flipped horizontally with probability 0.5, and the RGB channels receive a random gain and bias. When synthetic data is used, real and synthetic clips are drawn with equal probability.
+
+The loss is the sum of binary cross-entropy and soft Dice loss~\cite{dice},
+\begin{equation}
+\mathcal L=\mathrm{BCE}(p,y)+1-\frac{2\sum p\,y+1}{\sum p+\sum y+1},
+\end{equation}
+where $p$ is the predicted probability and $y$ the target. Cross-entropy alone is dominated by the background, since forged pixels are below 1\% of all pixels; the Dice term measures overlap directly and is insensitive to that imbalance.
+Optimization uses AdamW~\cite{adamw} (weight decay $10^{-4}$) for 2\,000 iterations with batch size 24, a one-cycle learning-rate schedule with 5\% warm-up, peak rates $5\times10^{-4}$ for new layers and $10^{-4}$ for the pretrained encoder, mixed precision and gradient-norm clipping at 1.0. In 10\% of iterations the forensic stream is dropped so that the appearance path remains useful on its own. One fold trains in about 22 minutes on an RTX~4070 laptop GPU (8~GB).
+
+\subsection{Inference and final model}
+At test time the whole frame is processed at once, the prediction is averaged with that of the horizontally flipped frame, the probability map is resized bilinearly to the native resolution and thresholded at 0.5. No morphological post-processing is applied.
+The final detector averages the probability maps of four networks trained on the same folds: RGB stream only, forensic stream only, gated fusion, and gated fusion with synthetic data. The choice to average all trained variants was fixed before the combinations were scored, rather than selecting the best-scoring subset on the test videos.
+
+\section{Experimental results}
+\subsection{Protocol}
+\label{sec:protocol}
+\textbf{Cross-validation.} The 25 videos are divided into five folds at video level. Each fold contains one development, one validation and three test IDs of the original split (Table~\ref{tab:folds}). A network is trained on four folds and predicts the fifth, for both the manipulated and the authentic stream. Every video is therefore scored by a model that saw neither its manipulated nor its authentic version, and no synthetic clip derived from it.
+
+\begin{table}[H]\centering
+\caption{Video-level folds. Each row is held out once.}\label{tab:folds}
+\begin{tabular}{cl}\toprule Fold & Held-out videos\\\midrule
+0 & bklva2000, 2, 1, 8, 19\\ 1 & istkll-kryms, 6, 3, 9, 20\\ 2 & ortiz-sign, 16, 4, 10, 22\\
+3 & plaka, 21, 5, 17, 24\\ 4 & starbucks-sign, 23, 7, 18, 25\\\bottomrule\end{tabular}
+\end{table}
+
+\noindent\textbf{No tuning on test data.} The number of iterations, the learning rate and all augmentation settings were fixed before the first evaluation and are identical for all folds and variants. The decision threshold is the natural value 0.5 rather than a calibrated one.
+
+\noindent\textbf{Comparability.} Scores are computed exactly as in the earlier report: at native resolution, on every fifth frame, over both the manipulated and the authentic stream of each video. Results are reported on the original fifteen test IDs, so they can be placed next to the stored baseline results, and on all 25 videos. The baselines and ASTFD~V5 are not retrained; their stored results (thresholds calibrated on the five validation videos) are used. As an additional check, one network is trained with the original split only (ten training videos, fifteen test videos).
+
+\noindent\textbf{Metrics.} With pixel counts $TP,FP,FN,TN$: precision $TP/(TP+FP)$, recall $TP/(TP+FN)$, $F_1=2TP/(2TP+FP+FN)$, $IoU=TP/(TP+FP+FN)$ and $FPR=FP/(FP+TN)$. \emph{Micro} values pool the counts of all videos, so large 4K videos weigh more; \emph{macro} values compute the metric per video pair and average, with undefined ratios set to zero. Pixel accuracy is not used as a headline metric: because fewer than 1\% of pixels are forged, a detector that marks nothing already exceeds 99\% accuracy.
+
+\subsection{Main results}
+Table~\ref{tab:main} and Figure~\ref{fig:f1} compare all methods on the fifteen test videos.
+\begin{table}[H]\centering
+\caption{Results on the fifteen test videos (percent). Micro columns pool all pixels; macro F1 weights videos equally.}\label{tab:main}
+\begin{tabular}{lrrrrrr}\toprule
+Method & Precision & Recall & F1 & IoU & FPR & Macro F1\\\midrule
+Noise~\cite{mahdian} & 0.07 & 0.11 & 0.09 & 0.04 & 1.27 & 0.11\\
+SSIM~\cite{ssim} & 0.48 & 4.47 & 0.87 & 0.44 & 7.85 & 1.07\\
+STC~\cite{lintsay} & 0.91 & 9.75 & 1.67 & 0.84 & 9.01 & 2.28\\
+STC-Bidir & 1.62 & 19.50 & 2.98 & 1.51 & 10.09 & 3.16\\
+Fusion & 1.73 & 18.49 & 3.17 & 1.61 & 8.92 & 3.61\\
+ELA + Wavelet~\cite{jeronymo} & 13.12 & 10.55 & 11.69 & 6.21 & 0.59 & 11.39\\
+ASTFD V5 (classical) & 11.82 & 12.58 & 12.19 & 6.49 & 0.80 & 18.89\\\midrule
+\textbf{ASTFD-Net (proposed)} & \textbf{58.82} & \textbf{53.32} & \textbf{55.93} & \textbf{38.82} & \textbf{0.32} & \textbf{44.92}\\\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[H]\centering\includegraphics[width=\linewidth]{f1_comparison.png}
+\caption{F1 on the fifteen test videos for the six baselines, ASTFD~V5 and ASTFD-Net.}\label{fig:f1}\end{figure}
+
+ASTFD-Net raises the pooled F1 from 12.19\% to 55.93\% and the equal-video F1 from 18.89\% to 44.92\%. Precision and recall both improve by more than 40 points, and the false-positive rate falls from 0.80\% to 0.32\% (0.37\% on authentic videos alone), so the gain is not obtained by marking more pixels.
+On all 25 videos the model reaches a pooled F1 of 66.38\% and an equal-video F1 of 52.56\%.
+
+Figure~\ref{fig:pervideo} shows the per-video picture, which is less uniform than the averages suggest. ASTFD-Net is better on nine test videos, ASTFD~V5 on five (3, 5, 9, 22 and 24; on video 3 the two differ by 0.05 points), and video 4 is tied at zero. Over all 25 videos, eight exceed 90\% F1 and two more exceed 80\%, while seven stay below 7\% (Section~\ref{sec:limits}).
+\begin{figure}[H]\centering\includegraphics[width=\linewidth]{per_video_f1.png}
+\caption{Per-video F1 of ASTFD~V5 and ASTFD-Net on the fifteen test videos.}\label{fig:pervideo}\end{figure}
+
+\subsection{Ablation study}
+\label{sec:ablation}
+Table~\ref{tab:abl} isolates the parts of the model. Each row is a complete five-fold experiment with the same folds and schedule.
+\begin{table}[H]\centering
+\caption{Ablation (percent). Test = fifteen test videos; All = all 25 videos. The last row is trained on the ten development and validation videos only.}\label{tab:abl}
+\begin{tabular}{lrrrrr}\toprule
+ & \multicolumn{3}{c}{Test} & \multicolumn{2}{c}{All}\\\cmidrule(lr){2-4}\cmidrule(lr){5-6}
+Variant & Micro F1 & Macro F1 & FPR & Micro F1 & Macro F1\\\midrule
+RGB stream only & 51.52 & 42.15 & 0.20 & 61.45 & 48.87\\
+Forensic stream only & 57.80 & 30.99 & 0.38 & 67.65 & 43.42\\
+Gated fusion (both streams) & 45.58 & 43.29 & 0.42 & 58.53 & 51.15\\
+Gated fusion + synthetic data & 51.16 & 46.60 & 0.88 & 59.13 & 50.93\\\midrule
+Average of the four (ASTFD-Net) & 55.93 & 44.92 & 0.32 & 66.38 & 52.56\\\midrule
+Gated fusion, original split & 57.38 & 37.25 & 0.14 & -- & --\\\bottomrule
+\end{tabular}
+\end{table}
+\begin{figure}[H]\centering\includegraphics[width=\linewidth]{ablation.png}
+\caption{Ablation on the fifteen test videos.}\label{fig:abl}\end{figure}
+
+Four observations follow.
+
+\noindent\textbf{Every deep variant is far above the classical methods.} Even the weakest row is more than three times the pooled F1 of ASTFD~V5. Learning the decision is the decisive change.
+
+\noindent\textbf{The forensic maps alone are strong.} A network that never sees the image and receives only the five ASTFD maps reaches the highest pooled F1. The evidence extracted by ASTFD~V5 was therefore informative; what limited V5 was its hand-written fusion. However, this variant has the lowest macro F1 (30.99\%): it does very well on a few large videos and fails on many others.
+
+\noindent\textbf{Fusion is the most balanced, not the highest in every column.} The gated model has the best macro F1 among single models (43.29\%, 46.60\% with synthetic data) but a lower pooled F1 than either single stream. The micro score is dominated by a few 4K videos (video 10 alone contributes about 30\% of all test pixels), so it rewards whichever model happens to do well on them.
+
+\noindent\textbf{Synthetic data raises recall and costs precision.} Pooled recall rises from 44.17\% to 70.02\% and previously missed forgeries are found (video 9: 7.0\% to 62.7\% F1; video 6: 32.4\% to 74.7\%), but the false-positive rate doubles because genuine clean signs start to resemble the synthetic panels.
+
+Averaging is not free: on video 9 the model trained with synthetic data reaches 62.7\% F1, but the average of the four falls to 6.4\% because the other three miss it.
+
+These differences must be read with caution: each variant was trained once, and with 25 videos a single video can move an average by several points. The data support the statements that deep variants outperform classical ones and that the streams are complementary (they succeed on different videos), but not a strict ranking among the deep variants. Averaging the four models is the conservative way to use this complementarity; it gives the best macro F1 over all videos and a low false-positive rate.
+With the original split, where only ten videos are available for training, the gated model still reaches 57.38\% pooled F1, so the improvement does not depend on the cross-validation setting.
+
+\subsection{Video-level detection}
+A second question is whether a whole clip is forged. A clip is scored by the 90th percentile, over its sampled frames, of the fraction of pixels marked as forged. Over the 25 forged and 25 authentic clips, the area under the ROC curve and the accuracy are reported in Table~\ref{tab:vl}; for the accuracy, the threshold of each scene is chosen on the other 24 scenes only.
+\begin{table}[H]\centering
+\caption{Video-level detection on 50 clips (percent).}\label{tab:vl}
+\begin{tabular}{lrr}\toprule Method & ROC-AUC & Accuracy\\\midrule
+ASTFD V5 (classical) & 59.4 & 48.0\\ RGB stream only & \vlAucRgb & \vlAccRgb\\ Forensic stream only & \vlAucFor & \vlAccFor\\
+Gated fusion & 82.4 & 78.0\\ Gated fusion + synthetic data & 71.2 & 66.0\\ ASTFD-Net (average of four) & \vlAucFinal & \vlAccFinal\\\bottomrule\end{tabular}
+\end{table}
+ASTFD~V5 is close to chance for this question, because it marks a similar amount of pixels in authentic and forged clips. The learned models separate the two classes considerably better, and the final model is correct on 40 of the 50 clips. This is still not reliable enough for an automatic decision: authentic clips containing clean signage are sometimes flagged, and clips whose forgery is missed are scored as authentic.
+
+\subsection{Qualitative results}
+Figures~\ref{fig:q19}--\ref{fig:q5} are frames of the generated result videos. Each shows the authentic frame (for the reader only), the detector input, the ground truth, the ASTFD~V5 mask, the ASTFD-Net mask and the ASTFD-Net probability map.
+\begin{figure}[H]\centering\includegraphics[width=\linewidth]{qualitative_19.jpg}
+\caption{Video 19 (LIBRARY replaced by GALLERY). ASTFD~V5 marks nothing; ASTFD-Net recovers the whole region.}\label{fig:q19}\end{figure}
+\begin{figure}[H]\centering\includegraphics[width=\linewidth]{qualitative_17.jpg}
+\caption{Video 17 (replaced sign in a moving night scene).}\label{fig:q17}\end{figure}
+\begin{figure}[H]\centering\includegraphics[width=\linewidth]{qualitative_20.jpg}
+\caption{Video 20 (JVC replaced by NOVA) in a crowded scene with strong motion. ASTFD~V5 finds part of the region; ASTFD-Net follows its outline.}\label{fig:q20}\end{figure}
+\begin{figure}[H]\centering\includegraphics[width=\linewidth]{qualitative_9.jpg}
+\caption{Failure case, video 9: the replaced sign receives a raised probability but stays below the threshold of 0.5. The variant trained with synthetic data detects this video (62.7\% F1), but the other three do not, and the average follows the majority.}\label{fig:q9}\end{figure}
+\begin{figure}[H]\centering\includegraphics[width=\linewidth]{qualitative_5.jpg}
+\caption{Failure case, video 5: a visually seamless replacement of the shop name is missed by ASTFD-Net, and ASTFD~V5 marks an unrelated region.}\label{fig:q5}\end{figure}
+
+\subsection{Reproducibility}
+The implementation uses Python~3.13, PyTorch~2.7.1 with CUDA, torchvision, NumPy and OpenCV. The commands, in order, are
+\begin{sloppypar}\noindent\texttt{python -m deep.cache}, \texttt{deep.pack}, \texttt{deep.synth}, \texttt{deep.train -{}-protocol cv -{}-fold k}, \texttt{deep.ensemble}, \texttt{deep.evaluate}, \texttt{deep.video\_level} and \texttt{deep.make\_video}.\end{sloppypar}
+Random seeds are fixed; GPU training is nevertheless not bit-exact between runs.
+The 19 unit tests of the classical code still pass, and the cached ASTFD~V5 score reproduces the stored per-video results of the earlier report (for example 4.05\% F1 on video 19 and 11.88\% on video 8).
+
+\subsection{Limitations}
+\label{sec:limits}
+\begin{itemize}[leftmargin=*]
+\item \textbf{Undetected videos.} Videos 2, 4, 5 and the licence-plate video are missed entirely, and videos 3, 9 and 22 are localized poorly. The edits in videos 2, 3, 4 and 22 are very small (0.05--0.15\% of the pixels of the clip), and become smaller still after resizing to 720 pixels; those in video 5 and the licence plate are larger but blend seamlessly with the scene. Processing at higher resolution is the most direct remedy and was not attempted because of memory and time limits.
+\item \textbf{Annotation granularity.} Some masks outline individual characters and others whole panels. In video 3 the model marks a much larger area than the annotated one, which yields a recall of 74.7\% with a precision of only 2.2\%.
+\item \textbf{Small dataset.} With 25 scenes, single videos move the averages and the deep variants cannot be ranked with confidence. Each variant was trained with one random seed; repeated runs would be needed for confidence intervals.
+\item \textbf{Shared forgery style.} All forgeries were produced by the team with similar tools, and the synthetic forgeries imitate that style. Performance on forgeries created with different software or with generative inpainting is unknown.
+\item \textbf{False alarms on real signs.} Training with synthetic panels makes clean authentic signage more likely to be flagged.
+\item \textbf{Source independence.} As noted in the earlier report, the provenance of the source videos was not audited; cross-validation guarantees separation by video ID, not by original source.
+\end{itemize}
+
+\section{Conclusion}
+The classical detector ASTFD~V5 extracted useful forensic evidence but combined it with fixed rules that did not generalize. ASTFD-Net keeps the evidence and learns the combination with a dual-stream network, a pretrained appearance encoder and a gate that controls, per pixel and scale, how much forensic evidence is used. Under a protocol in which no test scene is seen during training, the pooled pixel-level F1 on the fifteen test videos increased from 12.19\% to 55.93\%, the equal-video F1 from 18.89\% to 44.92\%, and the false-positive rate decreased.
+
+The ablation gives a more careful picture than a single headline number: the forensic maps and the RGB frame are each sufficient for a large improvement, they succeed on different videos, and their combination is the most balanced. Synthetic forgeries exchange precision for recall. Seven videos with very small or seamless edits remain unsolved.
+
+Future work should process frames at higher resolution, use several consecutive frames as network input, repeat training with multiple seeds, annotate masks at a consistent granularity and test on forgeries from an independent source.
+
+\begin{thebibliography}{99}\small
+\bibitem{jeronymo} D. C. Jeronymo, Y. C. C. Borges and L. d. S. Coelho, ``Image forgery detection by semi-automatic wavelet soft-thresholding with error level analysis,'' \emph{Expert Systems with Applications}, 2017.
+\bibitem{lintsay} C.-S. Lin and J.-J. Tsay, ``A passive approach for effective detection and localization of region-level video forgery with spatio-temporal coherence analysis,'' \emph{Digital Investigation}, vol. 11, no. 2, pp. 120--140, 2014.
+\bibitem{mahdian} B. Mahdian and S. Saic, ``Using noise inconsistencies for blind image forensics,'' \emph{Image and Vision Computing}, vol. 27, pp. 1497--1503, 2009.
+\bibitem{ssim} Z. Wang, A. C. Bovik, H. R. Sheikh and E. P. Simoncelli, ``Image quality assessment: From error visibility to structural similarity,'' \emph{IEEE Transactions on Image Processing}, vol. 13, no. 4, pp. 600--612, 2004.
+\bibitem{resnet} K. He, X. Zhang, S. Ren and J. Sun, ``Deep residual learning for image recognition,'' in \emph{Proc. IEEE CVPR}, 2016, pp. 770--778.
+\bibitem{imagenet} J. Deng, W. Dong, R. Socher, L.-J. Li, K. Li and L. Fei-Fei, ``ImageNet: A large-scale hierarchical image database,'' in \emph{Proc. IEEE CVPR}, 2009.
+\bibitem{unet} O. Ronneberger, P. Fischer and T. Brox, ``U-Net: Convolutional networks for biomedical image segmentation,'' in \emph{Proc. MICCAI}, 2015.
+\bibitem{rgbn} P. Zhou, X. Han, V. I. Morariu and L. S. Davis, ``Learning rich features for image manipulation detection,'' in \emph{Proc. IEEE CVPR}, 2018.
+\bibitem{mantra} Y. Wu, W. AbdAlmageed and P. Natarajan, ``ManTra-Net: Manipulation tracing network for detection and localization of image forgeries with anomalous features,'' in \emph{Proc. IEEE CVPR}, 2019.
+\bibitem{cutpaste} D. Dwibedi, I. Misra and M. Hebert, ``Cut, paste and learn: Surprisingly easy synthesis for instance detection,'' in \emph{Proc. IEEE ICCV}, 2017.
+\bibitem{ensembles} B. Lakshminarayanan, A. Pritzel and C. Blundell, ``Simple and scalable predictive uncertainty estimation using deep ensembles,'' in \emph{Proc. NeurIPS}, 2017.
+\bibitem{dice} F. Milletari, N. Navab and S.-A. Ahmadi, ``V-Net: Fully convolutional neural networks for volumetric medical image segmentation,'' in \emph{Proc. 3DV}, 2016.
+\bibitem{adamw} I. Loshchilov and F. Hutter, ``Decoupled weight decay regularization,'' in \emph{Proc. ICLR}, 2019.
+\end{thebibliography}
+\end{document}
