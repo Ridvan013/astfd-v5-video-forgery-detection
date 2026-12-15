@@ -1,0 +1,26 @@
+{
+  "video": "istkll-kryms",
+  "source": "original",
+  "samples": 100,
+  "stride": 5,
+  "processing_size": [
+    720,
+    411
+  ],
+  "native_size": [
+    1132,
+    646
+  ],
+  "fps": 30.023001493079374,
+  "preview_frame": 245,
+  "inference_seconds": 21.202187995892018,
+  "thresholds": {
+    "ela": 0.3,
+    "stc": 0.35,
+    "noise": 0.35,
+    "ssim": 0.2,
+    "fusion": 0.3,
+    "astfd": 0.24
+  },
+  "ablation": "peak"
+}

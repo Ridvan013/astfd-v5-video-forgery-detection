@@ -1,0 +1,4 @@
+ablation,method,scope,tp,fp,fn,tn,precision,recall,f1,iou,fpr
+none,stc_bidir,all,0,78941,172979,12972080,0.0,0.0,0.0,0.0,0.006048645542751023
+none,stc_bidir,original,0,40519,0,6571481,0.0,,0.0,0.0,0.006128100423472474
+none,stc_bidir,manipulated,0,38422,172979,6400599,0.0,0.0,0.0,0.0,0.005967056172048514

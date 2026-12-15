@@ -1,0 +1,14 @@
+{
+  "thresholds": {
+    "stc_bidir": 0.14
+  },
+  "validation_ids": [
+    "2",
+    "6",
+    "16",
+    "21",
+    "23"
+  ],
+  "stride": 5,
+  "max_side": 720
+}

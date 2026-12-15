@@ -1,0 +1,26 @@
+{
+  "version": "V4",
+  "split": "development",
+  "ids": [
+    "bklva2000",
+    "istkll-kryms",
+    "ortiz-sign",
+    "plaka",
+    "starbucks-sign"
+  ],
+  "stride": 15,
+  "max_side": 720,
+  "max_samples": 0,
+  "methods": [
+    "ela",
+    "astfd"
+  ],
+  "thresholds": {
+    "ela": 0.3,
+    "astfd": 0.24
+  },
+  "calibrated": false,
+  "per_source_samples": 164,
+  "environment": "Linux, OpenCV 4.13.0",
+  "notes": "Full durations, sampled every 15th frame. Run in batches; metrics aggregated from frame confusion counts. No mask videos saved."
+}

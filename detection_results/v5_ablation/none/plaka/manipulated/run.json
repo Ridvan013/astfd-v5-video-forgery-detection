@@ -1,0 +1,26 @@
+{
+  "video": "plaka",
+  "source": "manipulated",
+  "samples": 106,
+  "stride": 5,
+  "processing_size": [
+    720,
+    305
+  ],
+  "native_size": [
+    1236,
+    524
+  ],
+  "fps": 30.01132502831257,
+  "preview_frame": 260,
+  "inference_seconds": 11.209117499180138,
+  "thresholds": {
+    "ela": 0.3,
+    "stc": 0.35,
+    "noise": 0.35,
+    "ssim": 0.2,
+    "fusion": 0.3,
+    "astfd": 0.24
+  },
+  "ablation": "none"
+}

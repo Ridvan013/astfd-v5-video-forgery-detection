@@ -1,0 +1,3 @@
+ablation,video,source,method,samples,tp,fp,fn,tn,precision,recall,f1,iou,fpr
+none,starbucks-sign,original,stc_bidir,10,0,40519,0,6571481,0.0,,0.0,0.0,0.006128100423472474
+none,starbucks-sign,manipulated,stc_bidir,10,0,38422,172979,6400599,0.0,0.0,0.0,0.0,0.005967056172048514
