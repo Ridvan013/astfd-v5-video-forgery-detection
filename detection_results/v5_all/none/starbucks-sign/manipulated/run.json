@@ -1,0 +1,26 @@
+{
+  "video": "starbucks-sign",
+  "source": "manipulated",
+  "samples": 94,
+  "stride": 5,
+  "processing_size": [
+    720,
+    354
+  ],
+  "native_size": [
+    1160,
+    570
+  ],
+  "fps": 30.016,
+  "preview_frame": 230,
+  "inference_seconds": 13.090314097236842,
+  "thresholds": {
+    "ela": 0.3,
+    "stc": 0.35,
+    "noise": 0.35,
+    "ssim": 0.2,
+    "fusion": 0.3,
+    "astfd": 0.24
+  },
+  "ablation": "none"
+}
